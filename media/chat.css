@@ -1,0 +1,683 @@
+/* =========================================================================
+   Gemma Coder chat webview — minimal, chat-only styles.
+   ========================================================================= */
+
+:root {
+  color-scheme: dark light;
+
+  --bg:           var(--vscode-editor-background);
+  --bg-soft:      var(--vscode-sideBar-background, var(--bg));
+  --bg-inset:     var(--vscode-input-background, rgba(127,127,127,0.08));
+  --bg-bubble:    rgba(127,127,127,0.08);
+  --fg:           var(--vscode-editor-foreground);
+  --muted:        var(--vscode-descriptionForeground);
+  --border:       var(--vscode-panel-border, rgba(127,127,127,0.18));
+
+  --accent:       var(--vscode-button-background, #0e639c);
+  --accent-fg:    var(--vscode-button-foreground, #fff);
+  --accent-hover: var(--vscode-button-hoverBackground, #1177bb);
+  --focus-ring:   var(--vscode-focusBorder, #007fd4);
+
+  --ok:   var(--vscode-charts-green,  #7aa86b);
+  --warn: var(--vscode-charts-yellow, #c8a96a);
+  --err:  var(--vscode-errorForeground, #f14c4c);
+  --info: var(--vscode-charts-blue,   #6792c9);
+
+  --code-bg: var(--vscode-textCodeBlock-background, rgba(127,127,127,0.10));
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+
+  --font-code: var(--vscode-editor-font-family, ui-monospace, Menlo, Consolas, monospace);
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-lg: 14px;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size, var(--fs-md));
+  color: var(--fg);
+  background: var(--bg);
+  overflow: hidden;
+}
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
+
+/* =========================================================================
+   Buttons
+   ========================================================================= */
+
+button {
+  font: inherit;
+  color: var(--fg);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 4px 10px;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+button:hover { background: rgba(127,127,127,0.10); }
+button:focus-visible {
+  outline: none;
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 1px var(--focus-ring);
+}
+button:disabled { opacity: 0.45; cursor: default; }
+
+button.primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-color: var(--accent);
+}
+button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+
+button.ghost {
+  padding: 3px 8px;
+  color: var(--muted);
+}
+button.ghost:hover { color: var(--fg); }
+
+button.icon {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+button.icon:hover { color: var(--fg); background: rgba(127,127,127,0.10); }
+button.icon svg { width: 14px; height: 14px; }
+
+button.pill {
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  border-color: var(--border);
+}
+button.pill:hover { color: var(--fg); }
+
+/* =========================================================================
+   Header
+   ========================================================================= */
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-soft);
+}
+.header .brand {
+  font-weight: 500;
+  color: var(--fg);
+  font-size: var(--fs-md);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.header .spacer { flex: 1 1 auto; }
+
+/* =========================================================================
+   Log (chat transcript)
+   ========================================================================= */
+
+.log {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 10px 12px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.welcome {
+  padding: 24px 12px;
+  color: var(--muted);
+  text-align: center;
+}
+.welcome h2 {
+  margin: 0 0 4px;
+  font-size: var(--fs-lg);
+  color: var(--fg);
+}
+.welcome p { margin: 0; font-size: var(--fs-md); }
+
+.log-breadcrumb {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  padding: 4px 8px;
+  background: var(--bg-inset);
+  border-radius: var(--radius-sm);
+  text-align: center;
+}
+
+/* =========================================================================
+   Messages
+   ========================================================================= */
+
+.msg {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.msg .role {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.msg .body {
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-bubble);
+  color: var(--fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  font-size: var(--fs-md);
+  line-height: 1.45;
+}
+.msg.assistant .body {
+  background: var(--bg-inset);
+  white-space: normal;
+}
+.msg.assistant .body > p { margin: 0 0 6px; }
+.msg.assistant .body > p:last-child { margin-bottom: 0; }
+
+.msg.user .body {
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-bubble));
+}
+
+.msg.system .body {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  background: transparent;
+  padding: 2px 6px;
+  border-left: 2px solid var(--border);
+}
+.msg.system.error .body {
+  color: var(--err);
+  border-left-color: var(--err);
+}
+.msg.system.route .body {
+  color: var(--info);
+  border-left-color: var(--info);
+  font-style: italic;
+}
+.msg.system.phase .body {
+  color: var(--fg);
+  background: var(--bg-inset);
+  border-left-color: var(--accent);
+  font-weight: 500;
+}
+.msg.system.info .body {
+  color: var(--info);
+  border-left-color: var(--info);
+}
+.msg.system.warning .body {
+  color: var(--warn);
+  border-left-color: var(--warn);
+}
+
+/* Streaming pre inside an assistant bubble. */
+.stream-pre {
+  margin: 0;
+  font-family: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* =========================================================================
+   Code blocks
+   ========================================================================= */
+
+.code-block {
+  margin: 6px 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--code-bg);
+  overflow: hidden;
+}
+.code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 8px;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  background: rgba(127,127,127,0.07);
+  border-bottom: 1px solid var(--border);
+}
+.code-head .code-lang {
+  font-family: var(--font-code);
+  text-transform: lowercase;
+}
+.code-head .copy-btn {
+  font-size: var(--fs-sm);
+  padding: 1px 6px;
+}
+.code-head .copy-btn.ok { color: var(--ok); }
+.code-block pre {
+  margin: 0;
+  padding: 8px 10px;
+  overflow-x: auto;
+  font-family: var(--font-code);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+.code-block pre code {
+  font-family: inherit;
+}
+
+.inline-code {
+  font-family: var(--font-code);
+  font-size: 0.95em;
+  background: var(--code-bg);
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+/* =========================================================================
+   Tool cards
+   ========================================================================= */
+
+.tool {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-soft);
+  overflow: hidden;
+}
+.tool.running { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+.tool.error   { border-color: color-mix(in srgb, var(--err)    40%, var(--border)); }
+.tool > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  user-select: none;
+}
+.tool > summary::-webkit-details-marker { display: none; }
+.tool > summary:hover { background: rgba(127,127,127,0.06); }
+
+.tool-icon {
+  display: inline-block;
+  width: 18px;
+  text-align: center;
+  font-family: var(--font-code);
+  color: var(--muted);
+}
+.tool-name {
+  font-family: var(--font-code);
+  font-size: var(--fs-sm);
+  color: var(--fg);
+}
+.tool-summary {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.tool-progress {
+  padding: 4px 10px;
+  font-family: var(--font-code);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  background: var(--bg-inset);
+  border-top: 1px solid var(--border);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tool-body,
+.tool .live {
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 360px;
+  overflow: auto;
+  font-family: var(--font-code);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  background: var(--bg-inset);
+  border-top: 1px solid var(--border);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Status chips */
+.chip {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-family: var(--font-code);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.chip-running { color: var(--info); border-color: color-mix(in srgb, var(--info) 40%, var(--border)); }
+.chip-ok      { color: var(--ok);   border-color: color-mix(in srgb, var(--ok)   40%, var(--border)); }
+.chip-error   { color: var(--err);  border-color: color-mix(in srgb, var(--err)  40%, var(--border)); }
+
+/* =========================================================================
+   Approval card
+   ========================================================================= */
+
+.approval {
+  border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--border));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--warn) 8%, var(--bg-soft));
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.approval .kind {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--warn);
+  font-weight: 600;
+}
+.approval .summary {
+  font-size: var(--fs-md);
+  color: var(--fg);
+}
+.approval .detail {
+  margin: 0;
+  max-height: 220px;
+  overflow: auto;
+  font-family: var(--font-code);
+  font-size: var(--fs-sm);
+  background: var(--bg-inset);
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.approval .row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.approval .hint {
+  margin-left: auto;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.approval .tag.ok  { color: var(--ok); }
+.approval .tag.err { color: var(--err); }
+
+/* =========================================================================
+   Todos panel
+   ========================================================================= */
+
+.todo-panel {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 30vh;
+  overflow: auto;
+}
+.todo-panel.hidden { display: none; }
+
+.todo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+}
+.todo .marker {
+  width: 14px;
+  text-align: center;
+  color: var(--muted);
+  font-family: var(--font-code);
+}
+.todo.completed   { color: var(--muted); text-decoration: line-through; }
+.todo.completed .marker   { color: var(--ok); }
+.todo.in_progress { color: var(--fg); font-weight: 500; }
+.todo.in_progress .marker { color: var(--info); }
+.todo .content {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* =========================================================================
+   Status bar
+   ========================================================================= */
+
+.status-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-soft);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.status-bar.hidden { display: none; }
+.status-bar.error  { color: var(--err); }
+
+.status-bar .spinner {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+.status-bar.error .spinner {
+  border-top-color: var(--err);
+}
+.status-bar.hidden .spinner { display: none; }
+
+.status-text {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* =========================================================================
+   Token bar
+   ========================================================================= */
+
+.token-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-soft);
+  font-size: 11px;
+  color: var(--muted);
+  font-family: var(--font-code);
+}
+.token-bar .label {
+  min-width: 90px;
+  text-align: right;
+  white-space: nowrap;
+}
+.token-bar .bar {
+  flex: 1 1 auto;
+  height: 4px;
+  background: var(--bg-inset);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.token-bar .fill {
+  height: 100%;
+  width: 0;
+  background: var(--info);
+  transition: width 200ms ease;
+}
+.token-bar .fill.warn { background: var(--warn); }
+.token-bar .fill.full { background: var(--err); }
+
+/* =========================================================================
+   Composer
+   ========================================================================= */
+
+.composer {
+  position: relative;
+  border-top: 1px solid var(--border);
+  background: var(--bg-soft);
+  padding: 8px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.input-wrap {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 4px 6px 4px 10px;
+}
+.input-wrap:focus-within {
+  border-color: var(--focus-ring);
+}
+.input-wrap textarea {
+  flex: 1 1 auto;
+  resize: none;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--fs-md);
+  line-height: 1.45;
+  padding: 4px 2px;
+  max-height: 240px;
+  overflow-y: auto;
+  min-width: 0;
+}
+.input-wrap textarea::placeholder { color: var(--muted); }
+
+.input-wrap button.primary {
+  min-width: 30px;
+  min-height: 30px;
+  padding: 4px 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.input-wrap button.primary svg { width: 14px; height: 14px; }
+
+.composer-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.composer-row .hint kbd {
+  font-family: var(--font-code);
+  font-size: 10px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--muted);
+  background: var(--bg-inset);
+}
+
+/* =========================================================================
+   Mention / slash menu
+   ========================================================================= */
+
+.mention-menu {
+  position: absolute;
+  bottom: 100%;
+  left: 10px;
+  right: 10px;
+  margin-bottom: 6px;
+  max-height: 240px;
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: 0 4px 16px rgba(0,0,0,0.25);
+  z-index: 20;
+}
+.mention-menu.hidden { display: none; }
+
+.mention-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  cursor: pointer;
+  font-size: var(--fs-sm);
+  min-width: 0;
+}
+.mention-item:hover,
+.mention-item.selected {
+  background: rgba(127,127,127,0.12);
+}
+.mention-item .mark {
+  width: 14px;
+  text-align: center;
+  color: var(--muted);
+  font-family: var(--font-code);
+}
+.mention-item .name {
+  font-family: var(--font-code);
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mention-item .muted {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* =========================================================================
+   File links inside tool results (delegated click handler in chat.js)
+   ========================================================================= */
+
+a.file-link {
+  color: var(--info);
+  text-decoration: none;
+  cursor: pointer;
+}
+a.file-link:hover { text-decoration: underline; }

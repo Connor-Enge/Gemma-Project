@@ -1,0 +1,130 @@
+{
+  "name": "gemma-chat-experimental",
+  "displayName": "Gemma Chat (experimental)",
+  "description": "Experimental stripped-down chat webview that talks to a local Gemma/Ollama/OpenAI-compatible endpoint. No tools, no pipeline — just the UI + streaming.",
+  "version": "0.0.1",
+  "publisher": "local",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished",
+    "onView:gemmaChatExp.chatView"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "gemmaChatExp.openChat",
+        "title": "Open Chat",
+        "category": "Gemma Chat (experimental)"
+      },
+      {
+        "command": "gemmaChatExp.newSession",
+        "title": "New Chat",
+        "category": "Gemma Chat (experimental)"
+      },
+      {
+        "command": "gemmaChatExp.stop",
+        "title": "Stop",
+        "category": "Gemma Chat (experimental)"
+      },
+      {
+        "command": "gemmaChatExp.pickModel",
+        "title": "Pick Model",
+        "category": "Gemma Chat (experimental)"
+      },
+      {
+        "command": "gemmaChatExp.showLogs",
+        "title": "Show Logs",
+        "category": "Gemma Chat (experimental)"
+      },
+      {
+        "command": "gemmaChatExp.debugDump",
+        "title": "Debug Dump",
+        "category": "Gemma Chat (experimental)"
+      }
+    ],
+    "views": {
+      "gemmaChatExp": [
+        {
+          "type": "webview",
+          "id": "gemmaChatExp.chatView",
+          "name": "Gemma Chat",
+          "contextualTitle": "Gemma Chat (experimental)"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "gemmaChatExp",
+          "title": "Gemma Chat (experimental)",
+          "icon": "$(comment-discussion)"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Gemma Chat (experimental)",
+      "properties": {
+        "gemmaChatExp.endpoint": {
+          "type": "string",
+          "default": "http://localhost:11434",
+          "description": "Base URL of the Ollama / OpenAI-compatible server."
+        },
+        "gemmaChatExp.apiStyle": {
+          "type": "string",
+          "enum": [
+            "ollama",
+            "ollama-generate",
+            "openai"
+          ],
+          "default": "ollama",
+          "description": "Which protocol to speak. Use 'openai' for llama.cpp, LM Studio, vLLM, OpenAI-compatible gateways. Use 'ollama' for Ollama's native NDJSON chat API."
+        },
+        "gemmaChatExp.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "Optional bearer token for OpenAI-compatible endpoints."
+        },
+        "gemmaChatExp.model": {
+          "type": "string",
+          "default": "gemma2:2b",
+          "description": "Model name to request."
+        },
+        "gemmaChatExp.temperature": {
+          "type": "number",
+          "default": 0.7
+        },
+        "gemmaChatExp.topP": {
+          "type": "number",
+          "default": 0.9
+        },
+        "gemmaChatExp.numCtx": {
+          "type": "number",
+          "default": 8192,
+          "description": "Context window size in tokens."
+        },
+        "gemmaChatExp.systemPrompt": {
+          "type": "string",
+          "default": "",
+          "description": "Optional system prompt prepended to every turn. Leave empty for no system prompt."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "deploy": "node scripts/deploy.js"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.4.0"
+  }
+}
