@@ -41,6 +41,22 @@ export interface StreamOptions {
   messages: ChatMessage[];
   signal: AbortSignal;
   onToken: (token: string) => void;
+  /**
+   * Optional GBNF grammar for constrained decoding.
+   *
+   * Honored only on `apiStyle=openai` (llama.cpp accepts a `grammar` extension
+   * field on /v1/chat/completions). For Ollama protocols we log a warning and
+   * ignore — prompt-engineered tool-call format remains in force.
+   */
+  grammar?: string;
+  /** Tinkering: cap on stream chars once a tool_call marker is seen. When the
+   *  streamed text passes this, the watchdog kills the stream with `oversized`.
+   *  Default 24000. Bump this to generate larger single-file writes. */
+  maxStreamChars?: number;
+  /** Tinkering: budget for prose-only output before the watchdog bails with
+   *  `proseOnly`. Default 1800. Raise if your prompts legitimately need longer
+   *  preambles before calling a tool. */
+  proseBudgetChars?: number;
 }
 
 export interface StreamResult {
@@ -66,6 +82,9 @@ export interface StreamResult {
  */
 export async function streamChat(opts: StreamOptions): Promise<StreamResult> {
   if (opts.apiStyle === 'openai') return streamOpenAI(opts);
+  if (opts.grammar) {
+    wlog('warn', `wire ◀ grammar passed with apiStyle=${opts.apiStyle} — ignored (only llama.cpp via apiStyle=openai supports GBNF)`);
+  }
   if (opts.apiStyle === 'ollama-generate') return streamOllamaGenerate(opts);
   return streamOllama(opts);
 }
@@ -117,7 +136,12 @@ function streamOllama(opts: StreamOptions): Promise<StreamResult> {
     options: {
       temperature: opts.temperature,
       top_p: opts.topP,
-      num_ctx: opts.numCtx
+      num_ctx: opts.numCtx,
+      // Explicit -1 = unlimited per-response tokens. Older Ollama versions
+      // default to 128, which truncates mid-writeFile on large single-file
+      // generations. Users who want a cap can set agent.maxStreamChars and
+      // rely on the /api/generate watchdog path instead.
+      num_predict: -1
     },
     messages: mergedMessages(opts.messages)
   });
@@ -202,14 +226,14 @@ function streamOllamaGenerate(opts: StreamOptions): Promise<StreamResult> {
   //      of burning the full 180s budget on prose.
   let sawToolCall = false;
   let tokensSinceCheck = 0;
-  const PROSE_BUDGET_CHARS = 1800;
+  const PROSE_BUDGET_CHARS = Math.max(200, opts.proseBudgetChars ?? 1800);
   // Tool_call shape seen but the content field is ballooning — catches
   // the "model emitted 23K chars of repeated content inside a write_file"
   // pathology that no downstream gate can fix because it fires only AFTER
   // the tool_call parses. The cap is loose enough to accommodate a legit
-  // ~2500-char single-file write but tight enough to kill a runaway loop
-  // within seconds.
-  const MAX_STREAM_CHARS = 6000;
+  // single-file write but tight enough to kill a runaway loop within
+  // seconds. Tinkering: gemmaChatExp.agent.maxStreamChars.
+  const MAX_STREAM_CHARS = Math.max(2000, opts.maxStreamChars ?? 24000);
   // Repetition detector: conservative — only fires on unambiguous runaway
   // loops, not legitimate enumeration or template output. Requires:
   //   - total text > 3000 chars (give room for normal structured responses)
@@ -499,13 +523,17 @@ function flattenToPrompt(messages: ChatMessage[]): string {
 
 function streamOpenAI(opts: StreamOptions): Promise<StreamResult> {
   const url = new URL('/v1/chat/completions', opts.endpoint);
-  const body = JSON.stringify({
+  const payload: Record<string, unknown> = {
     model: opts.model,
     stream: true,
     temperature: opts.temperature,
     top_p: opts.topP,
     messages: mergedMessages(opts.messages)
-  });
+  };
+  // llama.cpp server accepts a `grammar` field (GBNF) via its OpenAI-compat
+  // endpoint. Pass through when present; non-llama.cpp servers should ignore.
+  if (opts.grammar) payload.grammar = opts.grammar;
+  const body = JSON.stringify(payload);
 
   return httpStream(
     url,

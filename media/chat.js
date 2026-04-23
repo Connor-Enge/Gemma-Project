@@ -289,14 +289,25 @@
     }
   }
 
+  // Auto-scroll is opt-out: while the user is near the bottom we follow new
+  // content; as soon as they scroll up we stop pinning them. Re-engages
+  // automatically when they scroll back down. Without this, streaming tokens
+  // fight the user's scroll on every animation frame.
+  const NEAR_BOTTOM_PX = 48;
   let scrollRaf = 0;
+  let stickToBottom = true;
   function scrollToBottom() {
     if (scrollRaf) return;
     scrollRaf = requestAnimationFrame(() => {
       scrollRaf = 0;
+      if (!stickToBottom) return;
       safe(() => { els.log.scrollTop = els.log.scrollHeight; }, 'scroll');
     });
   }
+  els.log.addEventListener('scroll', () => safe(() => {
+    const dist = els.log.scrollHeight - els.log.scrollTop - els.log.clientHeight;
+    stickToBottom = dist < NEAR_BOTTOM_PX;
+  }, 'logScroll'), { passive: true });
 
   // ---- Status bar ------------------------------------------------------------
   let statusTimer = 0;
@@ -745,6 +756,7 @@
     autosizeInput();
     hideMentionMenu();
     setStatus('Thinking…');
+    stickToBottom = true;
     vscode.postMessage({ type: 'send', text });
   }
   function autosizeInput() {
@@ -785,6 +797,7 @@
 
   function replayMessages(messages) {
     els.log.innerHTML = '';
+    stickToBottom = true;
     if (!Array.isArray(messages) || messages.length === 0) {
       renderWelcome();
       return;
@@ -913,6 +926,31 @@
     },
     phaseEnd() { /* intentional no-op; start already announced it */ },
     urlReady(m) { addSystemMsg('info', 'App running at ' + toStr(m.url)); },
+
+    // ---- Agent-build additions (Week 2) --------------------------------------
+    // Each handler funnels through addSystemMsg to keep LOG_MAX_CHILDREN in force
+    // and avoid introducing new DOM structures per chat.js invariants.
+    skillActivation(m) {
+      addSystemMsg('skill-on',
+        'Skill activated: ' + toStr(m.name) +
+        (m.source ? ' · source=' + toStr(m.source) : '') +
+        (m.reason ? ' · ' + toStr(m.reason) : ''));
+    },
+    skillDeactivation(m) {
+      addSystemMsg('skill-off', 'Skill deactivated: ' + toStr(m.name));
+    },
+    compaction(m) {
+      var n = Number(m.tokensReclaimed || 0) | 0;
+      addSystemMsg('compaction',
+        'Context compacted (' + toStr(m.strategy || 'default') + '): reclaimed ' + n + ' tokens');
+    },
+    artifactCreated(m) {
+      addSystemMsg('artifact',
+        'Artifact: ' + toStr(m.path) + (m.kind ? ' (' + toStr(m.kind) + ')' : ''));
+    },
+    modelWarning(m) {
+      addSystemMsg('warn', '⚠ ' + toStr(m.kind || 'warning') + ': ' + toStr(m.text));
+    },
 
     mentionResults(m) {
       if (!pendingMention || pendingMention.kind !== 'at') return;

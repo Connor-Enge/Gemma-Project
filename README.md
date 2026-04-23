@@ -1,70 +1,60 @@
-# Gemma Chat (experimental)
+# Gemma Agent
 
-Stripped-down fork of `Local VS Code Gemma extension`. Keeps **only the chat webview + the HTTP client that talks to Gemma/Ollama/OpenAI-compatible endpoints**. No tool calling, no pipeline, no planner, no invariants — this is the starting point for building a new experimental version.
+Local-first coding agent for VS Code. Chat + tool calling + skills, built on Gemma (Ollama / llama.cpp / OpenAI-compatible).
 
-## Layout
+All inference runs on your machine. No cloud calls.
 
-```
-src/
-  extension.ts      activate() — registers the webview + a handful of commands.
-  chatView.ts       WebviewViewProvider. Receives 'send' from the webview,
-                    calls streamChat(), forwards tokens back. That's it.
-  gemmaClient.ts    HTTP client for Ollama NDJSON / OpenAI SSE / Ollama /generate.
-                    Copied verbatim from the parent project; the protocol is
-                    already battle-tested.
-  log.ts            Output-channel logger (singleton, child('tag') for prefixes).
-  humanErrors.ts    Translates raw error messages into user-friendly strings.
-  types.ts          ChatMessage — the only shared type the fork needs.
-media/
-  chat.js           The bulletproof rewrite (hard-bounded DOM, error boundary,
-                    memory tripwire, no per-token markdown reparse).
-  chat.css          Matching minimal styles.
-scripts/
-  deploy.js         Compile + copy out/ + media/ + package.json into the
-                    installed extension directory. `npm run deploy` then
-                    reload VS Code to pick up changes.
-```
+## Features
 
-## What's in and what's out
+- **Chat** with a hardened webview (11 safety invariants — memory-bounded, no unbounded DOM growth, no regex over unbounded input).
+- **Agent mode** with tool calling, iteration, approval flow, and optional GBNF grammar enforcement (llama.cpp).
+- **Editor integration** — `vscode.diff` previews before every edit, VS Code diagnostics fed back to the agent, live workspace file watch.
+- **Artifact panel** renders generated markdown, images, DOCX (via mammoth), and XLSX (via SheetJS) inline.
+- **Session history** — browse prior conversations grouped by persona + domain + date, open any session in read-only replay.
+- **Skills & router** — domain-classified progressive disclosure. Ships with 28 curated skills (core + vendored).
 
-**In:** activate, webview registration, streaming chat loop, message history kept in RAM (no disk sessions), model/endpoint settings, command palette entries for open/new/stop/pickModel/showLogs/debugDump, minimal system-prompt support.
+## Requirements
 
-**Out:** tools, tool-call parser, planner, phases, orchestrator, invariants, sessions on disk, audit loop, file index, approvals, snapshots, pattern memory, compaction, slash commands, diff preview, @mentions, runs dashboard.
+- **VS Code** 1.85 or newer.
+- A locally running inference server: Ollama, llama.cpp (`server`), LM Studio, vLLM, or any OpenAI-compatible endpoint.
+- Recommended model: `gemma3:4b` or `gemma3:12b`.
 
-The webview protocol is preserved (same message shapes as the parent), so you can gradually re-introduce features without rewriting `chat.js`.
+## Getting started
 
-## Build + run
+1. Install the extension.
+2. Run **Gemma Chat (experimental): Onboarding** from the command palette — it verifies your endpoint, picks a model, sets a permission mode, and optionally a persona.
+3. Open the Gemma sidebar and start chatting.
+4. Toggle **Agent Mode** via the `gemmaChatExp.agent.enableTools` setting (or the *Toggle Agent Mode* command) to let the model call tools.
 
-```
-npm install
-npm run compile       # one-shot
-npm run deploy        # compile + copy into ~/.vscode/extensions/local.gemma-chat-experimental-*
-```
+## Key settings
 
-Then Ctrl+Shift+P → `Developer: Reload Window`. The activity bar will have a new "Gemma Chat (experimental)" icon.
+| Setting                               | Default                   | Notes |
+|---------------------------------------|---------------------------|-------|
+| `gemmaChatExp.endpoint`               | `http://localhost:11434`  | Your inference server. |
+| `gemmaChatExp.apiStyle`               | `ollama`                  | `ollama`, `ollama-generate`, or `openai`. |
+| `gemmaChatExp.model`                  | `gemma4:e4b`              | Pick via `Onboarding: Check Model`. |
+| `gemmaChatExp.agent.enableTools`      | `false`                   | Enable agent mode. |
+| `gemmaChatExp.agent.permissionMode`   | `approve-all`             | `approve-all`, `auto-safe`, or `yolo`. |
+| `gemmaChatExp.agent.enableGrammar`    | `false`                   | Requires `apiStyle=openai` on llama.cpp. |
+| `gemmaChatExp.editor.autoShowDiff`    | `true`                    | Auto-open `vscode.diff` before edit approvals. |
+| `gemmaChatExp.editor.feedDiagnostics` | `true`                    | Feed lint/typecheck errors back into tool results. |
+| `gemmaChatExp.telemetry.enabled`      | `false`                   | **Opt-in only.** Local event log, never sent anywhere. |
 
-## First-run settings
+## Privacy
 
-Open VS Code settings and search for `gemmaChatExp`:
+No telemetry is emitted by default. If you set `gemmaChatExp.telemetry.enabled` to `true`, events are appended to `.agent/telemetry.log` in the workspace and never leave your machine.
 
-- `endpoint` — default `http://localhost:11434`.
-- `apiStyle` — `ollama` (NDJSON chat), `ollama-generate` (NDJSON generate; use when PARSER directive is mangling chat), or `openai` (llama.cpp / LM Studio / vLLM / OpenAI gateway).
-- `model` — default `gemma2:2b`. Run Command Palette → `Gemma Chat (experimental): Pick Model` to pull the live list from the server.
-- `systemPrompt` — optional, prepended to every turn.
-- `temperature`, `topP`, `numCtx` — standard sampling knobs.
+## Development
 
-## Debugging
+- `npm run compile` — build once.
+- `npm run watch` — incremental TypeScript.
+- `npm run deploy` — the canonical dev install (see `scripts/deploy.js`). After deploy: **Developer: Reload Window** in the target VS Code instance.
+- `npm run test` — contract tests + unit tests via node:test.
 
-- `Gemma Chat (experimental): Show Logs` — opens the Output channel.
-- `Gemma Chat (experimental): Debug Dump` — prints environment + memory + hints.
-- Every webview boot stage posts `[webview][boot:*]` lines via `webviewDebug` messages, so a crashing webview still leaves a trail.
+## Architecture
 
-## Extending
+Three-vertical build — see `delivery-plan-three-verticals.md` and `contracts.md`. The chat webview (`media/chat.js`) is frozen under 11 safety invariants; new UI lives in separate webviews (artifact panel) or native VS Code views (history).
 
-The contract between `chat.js` and `chatView.ts` is just postMessage. To add a feature:
+## License
 
-1. Add a new outgoing message type in `chat.js` (e.g., post `{ type: 'runTool', ... }`).
-2. Add a branch in `chatView.ts::handleInner` that does the work and posts replies.
-3. Add a branch in `chat.js::handlers` to render whatever the server sends back.
-
-Keep new state bounded and keep tool-call loops off the main thread — the parent project's memory-safety invariants in `chat.js` (hard DOM cap, error-burst gate, memory tripwire) were the hard-won part and are still in force here.
+MIT.

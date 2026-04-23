@@ -1,9 +1,17 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import { streamChat, ApiStyle } from './gemmaClient';
-import { ChatMessage } from './types';
+import { ChatMessage, OutMsg, Todo } from './types';
 import { getLogger } from './log';
 import { humanize } from './humanErrors';
+import { runAgentTurn, deactivateAllActiveSkills, type PermissionMode } from './agent/agent';
+import { Approvals } from './agent/approvals';
+import { resolveGrammar } from './agent/grammar';
+import { getTrajectory } from './agent/trajectory';
+import { showDiffPreview } from './editor/diffPreview';
+
+// Re-export so consumers per contracts.md §2.1 can import as `chatView.ts::OutMsg`.
+export type { OutMsg, Todo };
 
 // ===== Webview → extension message shapes =====
 // Kept in lock-step with media/chat.js. If you add a new message type there,
@@ -18,6 +26,7 @@ type InMsg =
   | { type: 'pickSession' }              // no-op in the experimental fork
   | { type: 'openSettings' }
   | { type: 'toggleApproval' }           // no-op (approvals aren't implemented here)
+  | { type: 'approvalResponse'; id: string; approved: boolean }
   | { type: 'regenerate' }
   | { type: 'editMessage'; index: number; prevText?: string }
   | { type: 'mentionQuery'; query: string; id: string }
@@ -27,12 +36,50 @@ type InMsg =
 
 const MODULE_LOAD_TIME = new Date().toISOString();
 
+function newSessionId(): string {
+  return `sess-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 export class ChatViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewId = 'gemmaChatExp.chatView';
   private view?: vscode.WebviewView;
   private messages: ChatMessage[] = [];
   private abortController: AbortController | null = null;
   private sessionTitle = 'New chat';
+  private approvals = new Approvals(msg => this.post(msg as Record<string, unknown>));
+  private sessionId = newSessionId();
+
+  // Hook for Vertical B cross-cutting concerns (e.g., artifact panel reveal
+  // on `artifactCreated`, history view refresh on session end). Extension.ts
+  // wires this during activate(); ChatViewProvider invokes it alongside the
+  // webview post for every agent-emitted OutMsg. Safe to leave undefined.
+  public onAgentEvent?: (msg: OutMsg) => void;
+
+  // Exposed so extension.ts and the history view can reveal the current
+  // session in the artifact panel.
+  public getCurrentSessionId(): string { return this.sessionId; }
+
+  // Replay-mode state push — used by the history view to re-render a prior
+  // session into the chat log. Read-only: we overwrite local messages and
+  // let chat.js's handlers.state call replayMessages() to rebuild the DOM.
+  public postReplayState(
+    sessionId: string,
+    messages: Array<{ role: 'user' | 'assistant' | 'tool' | 'system'; content: string; toolName?: string }>
+  ): void {
+    this.cancel();
+    this.sessionId = sessionId;
+    this.sessionTitle = `Replay: ${sessionId.slice(0, 12)}`;
+    this.messages = messages.map(m => ({
+      role: m.role,
+      content: m.content,
+      createdAt: Date.now()
+    }));
+    this.syncState();
+    this.post({
+      type: 'systemNote',
+      text: `Replaying session ${sessionId} (${messages.length} messages) — read-only.`
+    });
+  }
 
   constructor(private readonly context: vscode.ExtensionContext) {}
 
@@ -42,12 +89,17 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     this.cancel();
     this.messages = [];
     this.sessionTitle = 'New chat';
+    this.sessionId = newSessionId();
     this.syncState();
   }
 
   public cancel(): void {
     try { this.abortController?.abort(); } catch { /* already */ }
     this.abortController = null;
+    this.approvals.cancelAll();
+    // Integration §1.2: tear down any skills auto-activated for this turn so
+    // the next session starts with only core tools + no skill grammar.
+    deactivateAllActiveSkills(msg => this.post(msg as Record<string, unknown>));
   }
 
   public syncState(): void {
@@ -167,6 +219,10 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         await this.regenerateLast();
         return;
 
+      case 'approvalResponse':
+        this.approvals.resolve(msg.id, !!msg.approved);
+        return;
+
       case 'pickSession':
       case 'toggleApproval':
       case 'editMessage':
@@ -185,11 +241,27 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     const trimmed = (text || '').trim();
     if (!trimmed) return;
 
-    const userMsg: ChatMessage = { role: 'user', content: trimmed, createdAt: Date.now() };
-    this.messages.push(userMsg);
+    const cfg = vscode.workspace.getConfiguration('gemmaChatExp');
+    const enableTools = cfg.get<boolean>('agent.enableTools', false);
+
     this.post({ type: 'userMessage', text: trimmed });
 
-    const cfg = vscode.workspace.getConfiguration('gemmaChatExp');
+    this.cancel();
+    this.abortController = new AbortController();
+
+    this.post({ type: 'assistantStart' });
+
+    if (enableTools) {
+      await this.sendAgentTurn(trimmed, cfg);
+    } else {
+      await this.sendChatOnly(trimmed, cfg);
+    }
+  }
+
+  private async sendChatOnly(trimmed: string, cfg: vscode.WorkspaceConfiguration): Promise<void> {
+    const userMsg: ChatMessage = { role: 'user', content: trimmed, createdAt: Date.now() };
+    this.messages.push(userMsg);
+
     const endpoint = cfg.get<string>('endpoint', 'http://localhost:11434');
     const apiStyle = cfg.get<ApiStyle>('apiStyle', 'ollama');
     const apiKey = cfg.get<string>('apiKey') || undefined;
@@ -197,18 +269,11 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     const temperature = cfg.get<number>('temperature', 0.7);
     const topP = cfg.get<number>('topP', 0.9);
     const numCtx = cfg.get<number>('numCtx', 8192);
-
-    // Optional system prompt. Kept as a single setting so the experimental
-    // fork stays configurable from Settings without needing a prompt-editor UI.
     const systemPrompt = cfg.get<string>('systemPrompt', '').trim();
     const toSend: ChatMessage[] = systemPrompt
       ? [{ role: 'system', content: systemPrompt, createdAt: Date.now() }, ...this.messages]
       : this.messages;
 
-    this.cancel();
-    this.abortController = new AbortController();
-
-    this.post({ type: 'assistantStart' });
     try {
       const result = await streamChat({
         endpoint,
@@ -219,7 +284,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         topP,
         numCtx,
         messages: toSend,
-        signal: this.abortController.signal,
+        signal: this.abortController!.signal,
         onToken: t => this.post({ type: 'assistantToken', text: t })
       });
       const finalText = result.text || '';
@@ -228,18 +293,107 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       this.post({ type: 'done' });
       this.syncState();
     } catch (e) {
-      const err = e as Error;
-      const msg = err.message || String(err);
-      if (this.abortController?.signal.aborted) {
-        this.post({ type: 'systemNote', text: 'Cancelled.' });
-      } else {
-        getLogger().error('streamChat failed', err);
-        this.post({ type: 'error', text: humanize(msg) });
-      }
-      this.post({ type: 'done' });
+      this.reportStreamError(e as Error);
     } finally {
       this.abortController = null;
     }
+  }
+
+  private async sendAgentTurn(trimmed: string, cfg: vscode.WorkspaceConfiguration): Promise<void> {
+    const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || process.cwd();
+    const endpoint = cfg.get<string>('endpoint', 'http://localhost:11434');
+    const apiStyle = cfg.get<ApiStyle>('apiStyle', 'ollama');
+    const apiKey = cfg.get<string>('apiKey') || undefined;
+    const model = cfg.get<string>('model', 'gemma2:2b');
+    const temperature = cfg.get<number>('temperature', 0.7);
+    const topP = cfg.get<number>('topP', 0.9);
+    const numCtx = cfg.get<number>('numCtx', 8192);
+    const systemPrompt = cfg.get<string>('systemPrompt', '').trim();
+    const maxIterations = cfg.get<number>('agent.maxIterations', 30);
+    const permissionMode = cfg.get<PermissionMode>('agent.permissionMode', 'approve-all');
+    const enableGrammar = cfg.get<boolean>('agent.enableGrammar', false);
+    const grammarPath = cfg.get<string>('agent.grammarPath', '').trim();
+    const autoShowDiff = cfg.get<boolean>('editor.autoShowDiff', true);
+    const feedDiagnostics = cfg.get<boolean>('editor.feedDiagnostics', true);
+    const activePersona = cfg.get<string>('skills.activePersona', '').trim();
+    const compactionThresholdPercent = cfg.get<number>('agent.compactionThresholdPercent', 70);
+    const maxStreamChars = cfg.get<number>('agent.maxStreamChars', 24000);
+    const proseBudgetChars = cfg.get<number>('agent.proseBudgetChars', 1800);
+
+    const grammarCtx = await resolveGrammar({ enableGrammar, grammarPath: grammarPath || undefined });
+    if (grammarCtx.warning) {
+      this.post({ type: 'systemNote', kind: 'warn', text: grammarCtx.warning });
+    }
+    if (enableGrammar && apiStyle !== 'openai') {
+      this.post({
+        type: 'systemNote',
+        kind: 'warn',
+        text: `Grammar is enabled but apiStyle=${apiStyle}. Only apiStyle=openai (llama.cpp) honors GBNF — falling back to prompt engineering.`
+      });
+    }
+
+    const historyWithoutLatest = [...this.messages];
+
+    try {
+      const result = await runAgentTurn({
+        message: trimmed,
+        history: historyWithoutLatest,
+        workspaceRoot,
+        sessionId: this.sessionId,
+        signal: this.abortController!.signal,
+        emit: msg => {
+          this.post(msg as Record<string, unknown>);
+          // Tee agent events to extension-host subscribers (e.g., the artifact
+          // panel). Hook failures must not break the agent loop.
+          if (this.onAgentEvent) {
+            try { this.onAgentEvent(msg as OutMsg); }
+            catch (e) { getLogger().warn('onAgentEvent threw', e as Error); }
+          }
+        },
+        approvals: this.approvals,
+        userSystemPrompt: systemPrompt || undefined,
+        streamConfig: {
+          endpoint, apiStyle, apiKey, model, temperature, topP, numCtx,
+          grammar: grammarCtx.grammar || undefined,
+          maxStreamChars,
+          proseBudgetChars
+        },
+        activePersona: activePersona || undefined,
+        enableRouter: true,
+        autoShowDiff,
+        feedDiagnostics,
+        previewEdit: req => showDiffPreview({
+          path: req.path,
+          oldText: req.oldText,
+          newText: req.newText,
+          title: req.title
+        }),
+        onAssistantToken: t => this.post({ type: 'assistantToken', text: t }),
+        maxIterations,
+        permissionMode,
+        compactionThresholdPercent,
+        trajectory: getTrajectory(this.context.globalStorageUri.fsPath)
+      });
+      this.messages.push(...result.appendMessages);
+      this.post({ type: 'assistantEnd', text: result.finalText });
+      this.post({ type: 'done' });
+      this.syncState();
+    } catch (e) {
+      this.reportStreamError(e as Error);
+    } finally {
+      this.abortController = null;
+    }
+  }
+
+  private reportStreamError(err: Error): void {
+    const msg = err.message || String(err);
+    if (this.abortController?.signal.aborted) {
+      this.post({ type: 'systemNote', text: 'Cancelled.' });
+    } else {
+      getLogger().error('streamChat/agent failed', err);
+      this.post({ type: 'error', text: humanize(msg) });
+    }
+    this.post({ type: 'done' });
   }
 
   private async regenerateLast(): Promise<void> {

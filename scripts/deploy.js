@@ -33,7 +33,7 @@ function die(msg) {
   process.exit(1);
 }
 
-/** Find the installed extension folder. Matches any `local.gemma-coder-*` in
+/** Find the installed extension folder. Matches any `local.gemma-*` folder in
  *  ~/.vscode/extensions. Returns the newest match by mtime. */
 function findInstalledExtension() {
   const candidates = [
@@ -51,7 +51,7 @@ function findInstalledExtension() {
   const matches = [];
   for (const root of candidates) {
     for (const entry of fs.readdirSync(root)) {
-      if (/^local\.gemma-chat-experimental-/.test(entry)) {
+      if (/^local\.gemma-(agent|chat-experimental|coder)-/.test(entry)) {
         const full = path.join(root, entry);
         try {
           matches.push({ full, mtime: fs.statSync(full).mtimeMs });

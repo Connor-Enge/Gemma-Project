@@ -1,0 +1,36 @@
+{
+  "gemmaChatExp.endpoint": "http://localhost:11434",
+  "gemmaChatExp.apiStyle": "ollama",
+  "gemmaChatExp.apiKey": "",
+  "gemmaChatExp.model": "gemma4:e4b",
+
+  "gemmaChatExp.temperature": 0.3,
+  "gemmaChatExp.topP": 0.9,
+  "gemmaChatExp.numCtx": 32768,
+  "gemmaChatExp.systemPrompt": "",
+
+  "gemmaChatExp.agent.enableTools": true,
+  "gemmaChatExp.agent.permissionMode": "yolo",
+  "gemmaChatExp.agent.maxIterations": 30,
+  "gemmaChatExp.agent.enableGrammar": false,
+  "gemmaChatExp.agent.grammarPath": "",
+
+  "gemmaChatExp.editor.autoShowDiff": true,
+  "gemmaChatExp.editor.feedDiagnostics": true,
+
+  "gemmaChatExp.skills.activePersona": "solo-founder",
+  "gemmaChatExp.skills.enabledDomains": [
+    "engineering",
+    "product",
+    "marketing",
+    "finance",
+    "strategy",
+    "document",
+    "communication",
+    "personal"
+  ],
+  "gemmaChatExp.skills.skillsDir": "",
+  "gemmaChatExp.skills.routerEndpoint": "http://localhost:8767",
+
+  "gemmaChatExp.telemetry.enabled": false
+}

@@ -1,15 +1,33 @@
 {
-  "name": "gemma-chat-experimental",
-  "displayName": "Gemma Chat (experimental)",
-  "description": "Experimental stripped-down chat webview that talks to a local Gemma/Ollama/OpenAI-compatible endpoint. No tools, no pipeline — just the UI + streaming.",
+  "name": "gemma-agent",
+  "displayName": "Gemma Agent",
+  "description": "Local-first coding agent for VS Code. Chat + tool calling + skills, built on Gemma (Ollama / llama.cpp / OpenAI-compatible).",
   "version": "0.0.1",
   "publisher": "local",
   "engines": {
     "vscode": "^1.85.0"
   },
   "categories": [
+    "AI",
+    "Chat",
+    "Programming Languages",
     "Other"
   ],
+  "keywords": [
+    "ai",
+    "agent",
+    "gemma",
+    "ollama",
+    "llama.cpp",
+    "local",
+    "coding-agent",
+    "chat"
+  ],
+  "license": "MIT",
+  "galleryBanner": {
+    "color": "#1e1e2e",
+    "theme": "dark"
+  },
   "activationEvents": [
     "onStartupFinished",
     "onView:gemmaChatExp.chatView"
@@ -46,6 +64,87 @@
         "command": "gemmaChatExp.debugDump",
         "title": "Debug Dump",
         "category": "Gemma Chat (experimental)"
+      },
+      {
+        "command": "gemmaChatExp.toggleAgent",
+        "title": "Toggle Agent Mode",
+        "category": "Gemma Chat (experimental)"
+      },
+      {
+        "command": "gemmaChatExp.pickRiskLevel",
+        "title": "Pick Risk Level…",
+        "category": "Gemma Chat (experimental)"
+      },
+      {
+        "command": "gemmaChatExp.openTrajectory",
+        "title": "Open Trajectory",
+        "category": "Gemma Chat (experimental)"
+      },
+      {
+        "command": "gemmaChatExp.openArtifactPanel",
+        "title": "Open Artifact Panel",
+        "category": "Gemma Chat (experimental)"
+      },
+      {
+        "command": "gemmaChatExp.openHistory",
+        "title": "Open History",
+        "category": "Gemma Chat (experimental)"
+      },
+      {
+        "command": "gemmaChatExp.openSession",
+        "title": "Open Session",
+        "category": "Gemma Chat (experimental)"
+      },
+      {
+        "command": "gemmaChatExp.previewDiff",
+        "title": "Preview Diff of Active File",
+        "category": "Gemma Chat (experimental)"
+      },
+      {
+        "command": "gemmaChatExp.refreshHistory",
+        "title": "Refresh History",
+        "category": "Gemma Chat (experimental)",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "gemmaChatExp.installSkill",
+        "title": "Install Skill From Folder…",
+        "category": "Gemma Chat (experimental)"
+      },
+      {
+        "command": "gemmaChatExp.uninstallSkill",
+        "title": "Uninstall Skill…",
+        "category": "Gemma Chat (experimental)"
+      },
+      {
+        "command": "gemmaChatExp.onboarding",
+        "title": "Onboarding",
+        "category": "Gemma Chat (experimental)"
+      },
+      {
+        "command": "gemmaChatExp.resetOnboarding",
+        "title": "Reset Onboarding (re-run on next startup)",
+        "category": "Gemma Chat (experimental)"
+      },
+      {
+        "command": "gemmaChatExp.onboarding.checkEndpoint",
+        "title": "Onboarding: Check Endpoint",
+        "category": "Gemma Chat (experimental)"
+      },
+      {
+        "command": "gemmaChatExp.onboarding.checkModel",
+        "title": "Onboarding: Check Model",
+        "category": "Gemma Chat (experimental)"
+      },
+      {
+        "command": "gemmaChatExp.onboarding.pickPermissionMode",
+        "title": "Onboarding: Pick Permission Mode",
+        "category": "Gemma Chat (experimental)"
+      },
+      {
+        "command": "gemmaChatExp.onboarding.pickPersona",
+        "title": "Onboarding: Pick Persona",
+        "category": "Gemma Chat (experimental)"
       }
     ],
     "views": {
@@ -54,6 +153,18 @@
           "type": "webview",
           "id": "gemmaChatExp.chatView",
           "name": "Gemma Chat",
+          "contextualTitle": "Gemma Chat (experimental)"
+        },
+        {
+          "type": "webview",
+          "id": "gemmaChatExp.artifactPanel",
+          "name": "Artifacts",
+          "contextualTitle": "Gemma Chat (experimental)"
+        },
+        {
+          "type": "tree",
+          "id": "gemmaChatExp.historyView",
+          "name": "History",
           "contextualTitle": "Gemma Chat (experimental)"
         }
       ]
@@ -67,6 +178,43 @@
         }
       ]
     },
+    "walkthroughs": [
+      {
+        "id": "local.gemma-agent.welcome",
+        "title": "Welcome to Gemma Agent",
+        "description": "Verify your local model endpoint, pick a model, choose a permission mode, and optionally set a persona.",
+        "steps": [
+          {
+            "id": "check-endpoint",
+            "title": "Verify your endpoint",
+            "description": "Gemma Agent talks to Ollama, llama.cpp, or any OpenAI-compatible server you run locally.\n[Run endpoint check](command:gemmaChatExp.onboarding.checkEndpoint)",
+            "media": { "markdown": "media/walkthrough/check-endpoint.md" },
+            "completionEvents": [ "onCommand:gemmaChatExp.onboarding.checkEndpoint" ]
+          },
+          {
+            "id": "check-model",
+            "title": "Pick a model",
+            "description": "Choose a model to use for chat and agent turns.\n[Pick model](command:gemmaChatExp.onboarding.checkModel)",
+            "media": { "markdown": "media/walkthrough/check-model.md" },
+            "completionEvents": [ "onCommand:gemmaChatExp.onboarding.checkModel" ]
+          },
+          {
+            "id": "pick-permission-mode",
+            "title": "Choose a permission mode",
+            "description": "Decide how the agent asks for approval before editing files or running commands.\n[Pick permission mode](command:gemmaChatExp.onboarding.pickPermissionMode)",
+            "media": { "markdown": "media/walkthrough/pick-permission-mode.md" },
+            "completionEvents": [ "onCommand:gemmaChatExp.onboarding.pickPermissionMode" ]
+          },
+          {
+            "id": "pick-persona",
+            "title": "Optional: pick a persona",
+            "description": "Personas bias which skills the router activates for you.\n[Pick persona](command:gemmaChatExp.onboarding.pickPersona)",
+            "media": { "markdown": "media/walkthrough/pick-persona.md" },
+            "completionEvents": [ "onCommand:gemmaChatExp.onboarding.pickPersona" ]
+          }
+        ]
+      }
+    ],
     "configuration": {
       "title": "Gemma Chat (experimental)",
       "properties": {
@@ -92,7 +240,7 @@
         },
         "gemmaChatExp.model": {
           "type": "string",
-          "default": "gemma2:2b",
+          "default": "gemma4:e4b",
           "description": "Model name to request."
         },
         "gemmaChatExp.temperature": {
@@ -112,19 +260,192 @@
           "type": "string",
           "default": "",
           "description": "Optional system prompt prepended to every turn. Leave empty for no system prompt."
+        },
+        "gemmaChatExp.agent.enableTools": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable agent mode: tool calling, planning, iteration. When false, behavior is identical to chat-only."
+        },
+        "gemmaChatExp.agent.permissionMode": {
+          "type": "string",
+          "enum": [
+            "approve-all",
+            "auto-safe",
+            "yolo"
+          ],
+          "default": "approve-all",
+          "description": "How the agent seeks approval. 'approve-all': every tool call. 'auto-safe': auto-approve read-only ops. 'yolo': never ask (destructive — use with care)."
+        },
+        "gemmaChatExp.agent.maxIterations": {
+          "type": "number",
+          "default": 30,
+          "description": "Hard cap on agent loop iterations per user turn before forced finish."
+        },
+        "gemmaChatExp.agent.enableGrammar": {
+          "type": "boolean",
+          "default": false,
+          "description": "Constrain model output with GBNF grammar. Requires apiStyle=openai with a grammar-capable backend (llama.cpp)."
+        },
+        "gemmaChatExp.agent.grammarPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to a GBNF grammar file. Empty = use the default tool-call grammar bundled with the extension."
+        },
+        "gemmaChatExp.skills.enabledDomains": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Domains whose skills the router may activate. Empty = all installed domains."
+        },
+        "gemmaChatExp.skills.activePersona": {
+          "type": "string",
+          "default": "",
+          "description": "Persona that biases skill selection. Empty = no persona."
+        },
+        "gemmaChatExp.skills.skillsDir": {
+          "type": "string",
+          "default": "",
+          "description": "Extra directory to scan for user-authored skills. Empty = use defaults (shipped + ~/.config/gemma-agent/skills + .agent/skills)."
+        },
+        "gemmaChatExp.skills.routerEndpoint": {
+          "type": "string",
+          "default": "http://localhost:8767",
+          "description": "Endpoint for the router subprocess (FunctionGemma-270M). The extension will spawn the subprocess on this port if one isn't already reachable."
+        },
+        "gemmaChatExp.editor.autoShowDiff": {
+          "type": "boolean",
+          "default": true,
+          "description": "When the agent proposes a file edit, automatically open a diff preview in a tab before prompting for approval."
+        },
+        "gemmaChatExp.editor.feedDiagnostics": {
+          "type": "boolean",
+          "default": true,
+          "description": "Feed VS Code diagnostics (lint/typecheck errors) back to the agent as part of tool results and context."
+        },
+        "gemmaChatExp.telemetry.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Opt-in: append structural telemetry (event names, durations, counts) to .agent/telemetry.log in the workspace. No user content or network egress."
+        },
+        "gemmaChatExp.riskLevel": {
+          "type": "string",
+          "enum": [
+            "chat",
+            "cautious",
+            "balanced",
+            "confident",
+            "yolo"
+          ],
+          "default": "",
+          "markdownDescription": "Global risk preset. Writing this via **Pick Risk Level…** also rewrites `agent.*` + `editor.*` knobs to match. Leave empty for a custom tune.\n\n- `chat`: no tools, pure conversation\n- `cautious`: approve every call, low temperature\n- `balanced`: reads silent, writes prompt (recommended)\n- `confident`: auto-apply with diffs\n- `yolo`: auto-apply everything, no previews"
+        },
+        "gemmaChatExp.ux.showRiskBar": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the risk-level item in the VS Code status bar."
+        },
+        "gemmaChatExp.agent.compactionThresholdPercent": {
+          "type": "number",
+          "default": 70,
+          "minimum": 20,
+          "maximum": 95,
+          "description": "Tinkering: compact conversation history once estimated tokens exceed this percent of numCtx. Lower = compact sooner (safer on small contexts). Default 70."
+        },
+        "gemmaChatExp.agent.maxStreamChars": {
+          "type": "number",
+          "default": 24000,
+          "minimum": 2000,
+          "maximum": 200000,
+          "description": "Tinkering: per-response watchdog cap (ollama-generate / openai paths) once a tool_call shape is seen. Higher = allow larger single-file writes. Default 24000."
+        },
+        "gemmaChatExp.agent.proseBudgetChars": {
+          "type": "number",
+          "default": 1800,
+          "minimum": 200,
+          "maximum": 20000,
+          "description": "Tinkering: cap on prose characters before the watchdog bails as `proseOnly` (model is talking about a plan instead of calling a tool). Default 1800."
+        },
+        "gemmaChatExp.skills.routerTimeoutMs": {
+          "type": "number",
+          "default": 3000,
+          "minimum": 100,
+          "maximum": 30000,
+          "description": "Tinkering: per-request timeout for the router subprocess JSON-RPC (ms). Falls back to rule-based routing on timeout. Default 3000."
+        },
+        "gemmaChatExp.skills.routerAcceptThreshold": {
+          "type": "number",
+          "default": 0.55,
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Tinkering: confidence below which the remote router's pick is rejected and rule-based wins. Higher = trust the neural router less. Default 0.55."
+        },
+        "gemmaChatExp.skills.routerMinScore": {
+          "type": "number",
+          "default": 1,
+          "minimum": 0,
+          "maximum": 10,
+          "description": "Tinkering: rule-based router returns no-match when the top score is below this. Higher = only route on strong keyword hits. Default 1.0."
         }
       }
+    },
+    "keybindings": [
+      {
+        "command": "gemmaChatExp.openChat",
+        "key": "ctrl+shift+g",
+        "mac": "cmd+shift+g",
+        "when": "!terminalFocus"
+      },
+      {
+        "command": "gemmaChatExp.newSession",
+        "key": "ctrl+alt+n",
+        "mac": "cmd+alt+n",
+        "when": "view == gemmaChatExp.chatView"
+      },
+      {
+        "command": "gemmaChatExp.stop",
+        "key": "ctrl+alt+s",
+        "mac": "cmd+alt+s",
+        "when": "view == gemmaChatExp.chatView"
+      },
+      {
+        "command": "gemmaChatExp.previewDiff",
+        "key": "ctrl+alt+d",
+        "mac": "cmd+alt+d",
+        "when": "editorTextFocus"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "gemmaChatExp.refreshHistory",
+          "when": "view == gemmaChatExp.historyView",
+          "group": "navigation"
+        }
+      ]
     }
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
-    "deploy": "node scripts/deploy.js"
+    "deploy": "node scripts/deploy.js",
+    "setup-python": "node scripts/setup-python.js",
+    "test:compile": "tsc -p ./tsconfig.test.json",
+    "test": "npm run test:compile && node --test \"out-test/test/*.test.js\""
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^20.11.0",
     "@types/vscode": "^1.85.0",
     "typescript": "^5.4.0"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.9.0"
+  },
+  "optionalDependencies": {
+    "mammoth": "^1.7.2",
+    "xlsx": "^0.18.5"
   }
 }

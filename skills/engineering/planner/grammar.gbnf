@@ -1,0 +1,6 @@
+root ::= plan
+plan ::= step+ finish-call
+step ::= "- " text "\n"
+finish-call ::= "finish(" summary? ")"
+summary ::= "\"" text "\""
+text ::= [^\n\"]+

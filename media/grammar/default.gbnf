@@ -1,0 +1,26 @@
+# Gemma Agent default tool-call grammar.
+# Matches: optional prose + one-or-more <tool_call name="NAME">{json}</tool_call>
+# with optional interleaved prose.
+#
+# Shipped as a reference copy; src/agent/grammar.ts embeds the same body via
+# DEFAULT_TOOL_CALL_GRAMMAR. Users can point `gemmaChatExp.agent.grammarPath`
+# at a customized version without editing the extension source.
+
+root       ::= segment+
+segment    ::= prose | toolcall
+prose      ::= [^<]+ | "<" [^/tool_call] [^<]*
+toolcall   ::= "<tool_call name=\"" name "\">" ws object ws "</tool_call>"
+name       ::= [a-zA-Z_] [a-zA-Z0-9_]*
+
+# Minimal JSON — object / array / string / number / boolean / null.
+object     ::= "{" ws ( member ( ws "," ws member )* )? ws "}"
+member     ::= string ws ":" ws value
+array      ::= "[" ws ( value ( ws "," ws value )* )? ws "]"
+value      ::= object | array | string | number | boolean | null
+string     ::= "\"" ( [^"\\\x00-\x1f] | "\\" escape )* "\""
+escape     ::= ["\\/bfnrt] | "u" [0-9a-fA-F]{4}
+number     ::= "-"? ( "0" | [1-9][0-9]* ) ( "." [0-9]+ )? ( [eE][+-]?[0-9]+ )?
+boolean    ::= "true" | "false"
+null       ::= "null"
+
+ws         ::= [ \t\n\r]*

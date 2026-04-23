@@ -1,0 +1,24 @@
+# Vertical C Python runtime deps.
+# Installed into python/.venv by `npm run setup-python`.
+#
+# Pin tight — router + auditor are hot paths; surprise upgrades are not welcome.
+
+# --- Router (FunctionGemma-270M via llama.cpp server) ---
+# Pinned to 0.3.x while we evaluate CPU-viable inference. Revisit in week 3
+# once we benchmark routing latency on representative queries.
+llama-cpp-python==0.3.2
+
+# HTTP server wrapping the router model. httpx is for the TS-side bridge only
+# if we ever move it off stdio JSON-RPC; keep it here for now so we can switch
+# transports without a new install pass.
+fastapi==0.115.0
+uvicorn[standard]==0.32.0
+pydantic==2.9.2
+
+# --- Skill security auditor (upstream skill-security-auditor.py wrapper) ---
+# Auditor itself is stdlib-only per research §19.3; no deps to pin for it yet.
+# When we vendor the upstream file in week 4, add any deps it actually imports.
+
+# --- Curation pipeline (scripts/curate-for-gemma.py) ---
+# YAML for frontmatter round-trips.
+pyyaml==6.0.2

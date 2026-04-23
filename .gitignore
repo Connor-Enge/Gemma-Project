@@ -1,5 +1,11 @@
 node_modules/
 out/
+out-test/
 *.vsix
 .vscode/.debug
 .DS_Store
+
+# Python venv + caches (Vertical C)
+python/.venv/
+python/**/__pycache__/
+python/**/*.pyc
