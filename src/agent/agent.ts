@@ -1,7 +1,7 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { ChatMessage, OutMsg } from '../types';
-import { streamChat, StreamResult, ApiStyle } from '../gemmaClient';
+import { streamChat, StreamResult, ApiStyle, type ToolForRequest, type NativeToolCall } from '../gemmaClient';
 import {
   dispatch,
   getTool,
@@ -11,6 +11,7 @@ import {
   type ToolDefinition
 } from './toolRegistry';
 import { parseToolCalls, type ParsedCall } from './toolCallParser';
+import { resolveToolName, coerceArgs } from './aliases';
 import type { Approvals } from './approvals';
 import type { Trajectory } from './trajectory';
 import { compact, estimateTokens } from './compaction';
@@ -172,6 +173,15 @@ export async function runAgentTurn(
     const skillGrammar = defaultGrammarCoordinator.getActive().grammar;
     const activeGrammar = skillGrammar || opts.streamConfig.grammar;
 
+    // Native tool calling: translate the registered ToolDefinitions into the
+    // shape Ollama's /api/chat and OpenAI /v1/chat/completions accept. When the
+    // server honors these, we get structured `tool_calls` back on StreamResult
+    // (see toolCallsForThisTurn below), which is far more reliable than
+    // parsing `<tool_call>` XML from free-form text — especially on 4B-class
+    // models. The XML path remains as a fallback for servers / models that
+    // ignore the `tools` field.
+    const nativeTools = toolDefinitionsToRequest(listTools());
+
     let streamResult: StreamResult;
     try {
       streamResult = await stream({
@@ -187,6 +197,7 @@ export async function runAgentTurn(
         grammar: activeGrammar,
         maxStreamChars: opts.streamConfig.maxStreamChars,
         proseBudgetChars: opts.streamConfig.proseBudgetChars,
+        tools: nativeTools.length > 0 ? nativeTools : undefined,
         onToken: t => {
           streamText.ref += t;
           opts.onAssistantToken?.(t);
@@ -251,7 +262,23 @@ export async function runAgentTurn(
       continue;
     }
 
-    const parsed = parseToolCalls(assistantText, `c${iteration}`);
+    // Prefer native tool_calls (structured JSON from the server's tools API)
+    // over XML parsed from free text. If the server returned native calls,
+    // we merge them into the ParseResult shape so the rest of the loop
+    // doesn't need to know which path produced them.
+    const xmlParsed = parseToolCalls(assistantText, {
+      idPrefix: `c${iteration}`,
+      isRegistered: name => !!getTool(name)
+    });
+    const nativeCalls = nativeCallsToParsed(streamResult.nativeToolCalls, `n${iteration}`)
+      .map(c => ({
+        ...c,
+        name: resolveToolName(c.name, n => !!getTool(n)),
+        args: coerceArgs(resolveToolName(c.name, n => !!getTool(n)), c.args)
+      }));
+    const parsed: { calls: ParsedCall[]; plainText: string } = nativeCalls.length > 0
+      ? { calls: nativeCalls, plainText: assistantText }
+      : xmlParsed;
     if (parsed.calls.length === 0) {
       if (streamResult.proseOnly && recovered.proseOnly < RECOVERY_LIMIT.proseOnly) {
         recovered.proseOnly++;
@@ -313,7 +340,12 @@ async function handleCall(call: ParsedCall, opts: AgentRunOptions, turnId: numbe
 
   const tool = getTool(call.name);
   if (!tool) {
-    const msg = `Unknown tool: ${call.name}`;
+    const known = listTools().map(t => t.name);
+    const suggestion = nearestName(call.name, known);
+    const lines: string[] = [`Unknown tool: ${call.name}.`];
+    if (suggestion) lines.push(`Did you mean "${suggestion}"?`);
+    if (known.length) lines.push(`Available tools: ${known.join(', ')}.`);
+    const msg = lines.join(' ');
     opts.emit({ type: 'toolResult', id: call.id, name: call.name, content: msg, isError: true });
     opts.trajectory?.recordToolCall(call.id, turnId, call.name, call.args, { content: msg, isError: true });
     return { historyContent: formatToolResult(call.name, { content: msg, isError: true }), finished: false, finalText: '' };
@@ -355,6 +387,13 @@ async function handleCall(call: ParsedCall, opts: AgentRunOptions, turnId: numbe
     emitEvent: opts.emit
   };
   const result = await dispatch(call.name, call.args, ctx);
+  // On schema/parse failures, append a one-line schema hint so the model knows
+  // exactly what to fix on its next attempt. Never overrides the original
+  // error — this is purely additive coaching.
+  if (result.isError && needsSchemaCoaching(call.args, result.content)) {
+    const schema = JSON.stringify(tool.schema ?? {});
+    result.content = `${result.content}\n\nExpected schema for "${call.name}": ${schema}\nReceived args: ${JSON.stringify(asObject(call.args))}`;
+  }
   opts.emit({ type: 'toolResult', id: call.id, name: call.name, content: result.content, isError: result.isError });
   opts.trajectory?.recordToolCall(call.id, turnId, call.name, call.args, result);
 
@@ -412,6 +451,36 @@ function emitWatchdogWarnings(
   }
 }
 
+/** Translate the in-memory ToolDefinition catalog into the request shape
+ *  accepted by Ollama `/api/chat` and OpenAI `/v1/chat/completions`. Both
+ *  endpoints use the same `tools: [{type:'function', function:{...}}]` schema;
+ *  the parameters field is the JSON Schema we already store on each tool. */
+export function toolDefinitionsToRequest(tools: ToolDefinition[]): ToolForRequest[] {
+  return tools.map(t => ({
+    type: 'function',
+    function: {
+      name: t.name,
+      description: t.description,
+      // ToolDefinition.schema is already a JSON Schema object; pass through
+      // directly so tools can express `required`, `enum`, nested objects, etc.
+      parameters: t.schema ?? { type: 'object', properties: {} }
+    }
+  }));
+}
+
+/** Convert server-native tool_calls into the ParsedCall shape the agent loop
+ *  already knows how to dispatch. Separate IDs (`n{iter}-{idx}`) so native and
+ *  XML-parsed calls don't collide if both show up in the same turn. */
+export function nativeCallsToParsed(calls: NativeToolCall[] | undefined, idPrefix: string): ParsedCall[] {
+  if (!calls || calls.length === 0) return [];
+  return calls.map((c, i) => ({
+    id: c.id && c.id.length > 0 ? c.id : `${idPrefix}-${i + 1}`,
+    name: c.name,
+    args: c.arguments,
+    raw: typeof c.arguments === 'string' ? c.arguments : JSON.stringify(c.arguments ?? {})
+  }));
+}
+
 function buildSystemPrompt(userSystemPrompt: string | undefined, tools: ToolDefinition[]): string {
   const toolList = tools
     .map(t => `- ${t.name}: ${t.description}\n    schema: ${JSON.stringify(t.schema)}`)
@@ -427,11 +496,31 @@ function buildSystemPrompt(userSystemPrompt: string | undefined, tools: ToolDefi
     '{"argName":"argValue"}',
     '</tool_call>',
     '',
-    'Rules:',
+    'Tool-call rules:',
     '- The body of a tool_call must be valid JSON (an object of arguments).',
-    '- You may narrate your reasoning as prose before/between/after tool calls.',
+    '- Use the EXACT tool name as listed above. Examples: writeFile (not write_file), readFile (not read_file).',
+    '- Use the EXACT argument keys from the schema. writeFile takes "path" and "content" (not "file_path", "text", or "body").',
+    '- One tool_call per file. Do not bundle multiple files into one writeFile.',
+    '- After every tool_call you will receive a [TOOL_NAME] result block. Read it before deciding the next step.',
     '- When finished, call the `finish` tool. Do not produce prose alone once the task is done.',
-    '- Prefer read-only tools (readFile, listDir) before destructive ones (writeFile, bash).'
+    '- Prefer read-only tools (readFile, listDir) before destructive ones (writeFile, bash).',
+    '',
+    'JSON escape rules for content fields:',
+    '- Newlines inside strings must be \\n (two characters), not a literal newline.',
+    '- Double quotes inside strings must be \\".',
+    '- Backslashes must be \\\\.',
+    '- Backticks (`) and single quotes (\') do NOT need escaping in JSON.',
+    '',
+    'Example — write a JS file with template literals (backticks are fine in JSON):',
+    '<tool_call name="writeFile">',
+    '{"path":"hello.js","content":"const name = \'world\';\\nconsole.log(`hello ${name}`);\\n"}',
+    '</tool_call>',
+    '',
+    'Anti-patterns — do NOT do these:',
+    '- Do NOT wrap the JSON body in a markdown code fence inside the tool_call.',
+    '- Do NOT emit `<tool_call>` text and then describe the call — the tool ONLY runs when the JSON parses.',
+    '- Do NOT claim a tool failed unless you see a [TOOL_NAME ERROR] block in the conversation.',
+    '- Do NOT paste file content as prose to the user; always use writeFile.'
   ].join('\n');
   return userSystemPrompt ? `${userSystemPrompt}\n\n---\n\n${core}` : core;
 }
@@ -460,6 +549,51 @@ function formatToolResult(name: string, r: Pick<ToolResult, 'content' | 'isError
 
 function noteMessage(text: string): ChatMessage {
   return { role: 'system', content: `[agent-note] ${text}`, createdAt: Date.now() };
+}
+
+/** Find the closest registered name for a typo / variant the model emitted.
+ *  Levenshtein-on-lowercase, capped at distance 4 so totally-different names
+ *  don't get a misleading suggestion. */
+function nearestName(name: string, candidates: string[]): string | null {
+  if (!name || candidates.length === 0) return null;
+  const lower = name.toLowerCase();
+  let best: string | null = null;
+  let bestDist = Infinity;
+  for (const c of candidates) {
+    const d = editDistance(lower, c.toLowerCase());
+    if (d < bestDist) { best = c; bestDist = d; }
+  }
+  return bestDist <= Math.min(4, Math.floor(name.length / 2) + 1) ? best : null;
+}
+
+function editDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  const al = a.length, bl = b.length;
+  if (al === 0) return bl;
+  if (bl === 0) return al;
+  let prev = new Array<number>(bl + 1);
+  let cur = new Array<number>(bl + 1);
+  for (let j = 0; j <= bl; j++) prev[j] = j;
+  for (let i = 1; i <= al; i++) {
+    cur[0] = i;
+    for (let j = 1; j <= bl; j++) {
+      const cost = a.charCodeAt(i - 1) === b.charCodeAt(j - 1) ? 0 : 1;
+      cur[j] = Math.min(cur[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost);
+    }
+    [prev, cur] = [cur, prev];
+  }
+  return prev[bl];
+}
+
+/** A tool error needs schema coaching when the args were either unparseable
+ *  (`{raw: "..."}`) or the tool's own parser rejected them with a typical
+ *  "must be an object/string with X" message. */
+function needsSchemaCoaching(args: unknown, content: string): boolean {
+  if (args && typeof args === 'object' && !Array.isArray(args)) {
+    const o = args as Record<string, unknown>;
+    if ('raw' in o && Object.keys(o).length === 1) return true;
+  }
+  return /\bargs must be\b|\bis required and must be\b|\bmust be an? (?:object|string|array|number)\b|\bmust be a non-empty\b/i.test(content);
 }
 
 // ─── Integration helpers (§1.1 / §1.3 / §2.4 / §2.5 / §2.8) ───────────

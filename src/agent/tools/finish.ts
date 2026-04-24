@@ -1,4 +1,5 @@
 import type { ToolDefinition } from '../toolRegistry';
+import { coerceArgs } from '../aliases';
 
 interface FinishArgs {
   summary?: string;
@@ -6,10 +7,12 @@ interface FinishArgs {
 
 function parseArgs(args: unknown): FinishArgs {
   if (args === undefined || args === null) return {};
+  if (typeof args === 'string') return { summary: args };
   if (typeof args !== 'object') {
     throw new Error('finish: args must be an object or omitted');
   }
-  const a = args as Record<string, unknown>;
+  const coerced = coerceArgs('finish', args);
+  const a = (coerced ?? {}) as Record<string, unknown>;
   return {
     summary: typeof a.summary === 'string' ? a.summary : undefined
   };

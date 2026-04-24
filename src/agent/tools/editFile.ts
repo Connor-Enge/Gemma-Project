@@ -21,6 +21,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import type { ToolDefinition } from '../toolRegistry';
 import { resolveWithinWorkspace } from './paths';
+import { coerceArgs } from '../aliases';
 
 interface Edit {
   search: string;
@@ -40,10 +41,11 @@ export interface EditOutcome {
 }
 
 function parseArgs(args: unknown): EditFileArgs {
-  if (!args || typeof args !== 'object') {
+  const coerced = coerceArgs('editFile', args);
+  if (!coerced || typeof coerced !== 'object' || Array.isArray(coerced)) {
     throw new Error('editFile: args must be an object');
   }
-  const a = args as Record<string, unknown>;
+  const a = coerced as Record<string, unknown>;
   if (typeof a.path !== 'string' || !a.path) {
     throw new Error('editFile: "path" is required');
   }

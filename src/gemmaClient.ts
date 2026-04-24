@@ -30,6 +30,28 @@ function wlog(level: 'debug' | 'warn', msg: string, ...data: unknown[]): void {
   WIRE_LOG[level](msg, ...data);
 }
 
+/** Native tool definition shape accepted by Ollama `/api/chat` and OpenAI-compat
+ *  `/v1/chat/completions`. Callers that want structured tool calls (as opposed
+ *  to prompt-engineered XML) populate `StreamOptions.tools` with these. */
+export interface ToolForRequest {
+  type: 'function';
+  function: {
+    name: string;
+    description: string;
+    parameters: unknown;
+  };
+}
+
+/** Native tool call returned by the server (Ollama: `message.tool_calls[].function`;
+ *  OpenAI: `delta.tool_calls[].function`). Arguments may arrive as a JSON
+ *  string (OpenAI) or a pre-parsed object (Ollama); the client normalizes to
+ *  `unknown` and the caller may re-parse as needed. */
+export interface NativeToolCall {
+  id?: string;
+  name: string;
+  arguments: unknown;
+}
+
 export interface StreamOptions {
   endpoint: string;
   apiStyle: ApiStyle;
@@ -57,6 +79,12 @@ export interface StreamOptions {
    *  `proseOnly`. Default 1800. Raise if your prompts legitimately need longer
    *  preambles before calling a tool. */
   proseBudgetChars?: number;
+  /** Native tool definitions forwarded to the server. When populated:
+   *   - apiStyle=ollama: included as `tools: [...]` on /api/chat
+   *   - apiStyle=openai: included as `tools: [...]` on /v1/chat/completions
+   *   - apiStyle=ollama-generate: ignored (raw-prompt path has no tool channel)
+   *  Native tool calls the model emits are surfaced via StreamResult.nativeToolCalls. */
+  tools?: ToolForRequest[];
 }
 
 export interface StreamResult {
@@ -74,6 +102,10 @@ export interface StreamResult {
   oversized?: boolean;
   /** Set when a content-duplication loop was detected mid-stream. */
   repetition?: boolean;
+  /** Native tool calls the server returned via its tool-calling API (Ollama's
+   *  `message.tool_calls` or OpenAI's `delta.tool_calls`). When present, the
+   *  agent prefers these over parsing XML from `text`. */
+  nativeToolCalls?: NativeToolCall[];
 }
 
 /**
@@ -130,7 +162,7 @@ function mergedMessages(messages: ChatMessage[]): { role: 'system' | 'user' | 'a
 
 function streamOllama(opts: StreamOptions): Promise<StreamResult> {
   const url = new URL('/api/chat', opts.endpoint);
-  const body = JSON.stringify({
+  const payload: Record<string, unknown> = {
     model: opts.model,
     stream: true,
     options: {
@@ -144,7 +176,9 @@ function streamOllama(opts: StreamOptions): Promise<StreamResult> {
       num_predict: -1
     },
     messages: mergedMessages(opts.messages)
-  });
+  };
+  if (opts.tools && opts.tools.length > 0) payload.tools = opts.tools;
+  const body = JSON.stringify(payload);
 
   return httpStream(url, body, opts, (line, state) => {
     try {
@@ -153,6 +187,28 @@ function streamOllama(opts: StreamOptions): Promise<StreamResult> {
       if (tok) {
         state.text += tok;
         opts.onToken(tok);
+      }
+      // Ollama streams native tool_calls on `message.tool_calls` — often in the
+      // final chunk but the server may also stream them progressively. We
+      // accumulate any that show up in any chunk and normalize to NativeToolCall.
+      const rawCalls: unknown = msg?.message?.tool_calls;
+      if (Array.isArray(rawCalls) && rawCalls.length > 0) {
+        if (!state.nativeToolCalls) state.nativeToolCalls = [];
+        for (const rc of rawCalls as Array<Record<string, unknown>>) {
+          const fn = (rc.function ?? {}) as Record<string, unknown>;
+          const name = typeof fn.name === 'string' ? fn.name : '';
+          if (!name) continue;
+          // Ollama returns arguments as a pre-parsed object; normalize defensively.
+          let args: unknown = fn.arguments;
+          if (typeof args === 'string') {
+            try { args = JSON.parse(args); } catch { /* leave as string */ }
+          }
+          state.nativeToolCalls.push({
+            id: typeof rc.id === 'string' ? rc.id : undefined,
+            name,
+            arguments: args ?? {}
+          });
+        }
       }
       if (typeof msg?.prompt_eval_count === 'number') state.inputTokens = msg.prompt_eval_count;
       if (typeof msg?.eval_count === 'number') state.outputTokens = msg.eval_count;
@@ -533,7 +589,28 @@ function streamOpenAI(opts: StreamOptions): Promise<StreamResult> {
   // llama.cpp server accepts a `grammar` field (GBNF) via its OpenAI-compat
   // endpoint. Pass through when present; non-llama.cpp servers should ignore.
   if (opts.grammar) payload.grammar = opts.grammar;
+  if (opts.tools && opts.tools.length > 0) payload.tools = opts.tools;
   const body = JSON.stringify(payload);
+
+  // OpenAI streams tool calls as delta.tool_calls chunks that may arrive split
+  // across multiple SSE events. We accumulate by index and emit once complete.
+  const toolAccum = new Map<number, { id?: string; name?: string; argBuf: string }>();
+  const flushToolAccum = (state: ParserState): void => {
+    if (toolAccum.size === 0) return;
+    if (!state.nativeToolCalls) state.nativeToolCalls = [];
+    for (const [, entry] of toolAccum) {
+      if (!entry.name) continue;
+      let args: unknown = entry.argBuf;
+      if (typeof args === 'string') {
+        try { args = JSON.parse(args); } catch { /* leave as string */ }
+      }
+      state.nativeToolCalls.push({
+        id: entry.id,
+        name: entry.name,
+        arguments: args ?? {}
+      });
+    }
+  };
 
   return httpStream(
     url,
@@ -544,13 +621,28 @@ function streamOpenAI(opts: StreamOptions): Promise<StreamResult> {
         if (!line.startsWith('data:')) continue;
         const data = line.slice(5).trim();
         if (!data) continue;
-        if (data === '[DONE]') return true;
+        if (data === '[DONE]') {
+          flushToolAccum(state);
+          return true;
+        }
         try {
           const msg = JSON.parse(data);
           const delta: string | undefined = msg?.choices?.[0]?.delta?.content;
           if (delta) {
             state.text += delta;
             opts.onToken(delta);
+          }
+          const tcDeltas: unknown = msg?.choices?.[0]?.delta?.tool_calls;
+          if (Array.isArray(tcDeltas)) {
+            for (const d of tcDeltas as Array<Record<string, unknown>>) {
+              const index = typeof d.index === 'number' ? d.index : 0;
+              const entry = toolAccum.get(index) ?? { argBuf: '' };
+              if (typeof d.id === 'string') entry.id = d.id;
+              const fn = (d.function ?? {}) as Record<string, unknown>;
+              if (typeof fn.name === 'string' && fn.name) entry.name = fn.name;
+              if (typeof fn.arguments === 'string') entry.argBuf += fn.arguments;
+              toolAccum.set(index, entry);
+            }
           }
           if (msg?.usage) {
             state.inputTokens = msg.usage.prompt_tokens;
@@ -582,6 +674,8 @@ interface ParserState {
   oversized?: boolean;
   /** Set when we detected a content-repetition loop mid-stream. */
   repetition?: boolean;
+  /** Populated when the server emitted native tool_calls during the stream. */
+  nativeToolCalls?: NativeToolCall[];
 }
 
 function httpStream(

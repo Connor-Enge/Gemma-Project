@@ -1,5 +1,5 @@
 {
-  "gemmaChatExp.endpoint": "http://localhost:11434",
+  "gemmaChatExp.endpoint": "http://127.0.0.1:11434",
   "gemmaChatExp.apiStyle": "ollama",
   "gemmaChatExp.apiKey": "",
   "gemmaChatExp.model": "gemma4:e4b",

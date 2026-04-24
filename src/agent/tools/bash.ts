@@ -1,5 +1,6 @@
 import { spawn } from 'child_process';
 import type { ToolDefinition, ToolContext, ToolResult } from '../toolRegistry';
+import { coerceArgs } from '../aliases';
 
 interface BashArgs {
   command: string;
@@ -10,15 +11,24 @@ interface BashArgs {
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 function parseArgs(args: unknown): BashArgs {
-  if (!args || typeof args !== 'object') {
+  // Allow bare-string args (`"npm test"`) — common shape from small models.
+  if (typeof args === 'string') {
+    if (!args) throw new Error('bash: "command" is required and must be a non-empty string');
+    return { command: args, timeoutMs: DEFAULT_TIMEOUT_MS };
+  }
+  const coerced = coerceArgs('bash', args);
+  if (!coerced || typeof coerced !== 'object' || Array.isArray(coerced)) {
     throw new Error('bash: args must be an object with a "command" field');
   }
-  const a = args as Record<string, unknown>;
-  if (typeof a.command !== 'string' || !a.command) {
-    throw new Error('bash: "command" is required and must be a non-empty string');
-  }
+  const a = coerced as Record<string, unknown>;
+  // Some models pass `command` as an array of argv tokens — join them.
+  let command: string;
+  if (Array.isArray(a.command)) command = a.command.map(x => String(x)).join(' ');
+  else if (typeof a.command === 'string') command = a.command;
+  else throw new Error('bash: "command" is required and must be a non-empty string');
+  if (!command) throw new Error('bash: "command" is required and must be a non-empty string');
   return {
-    command: a.command,
+    command,
     cwd: typeof a.cwd === 'string' ? a.cwd : undefined,
     timeoutMs: typeof a.timeoutMs === 'number' && a.timeoutMs > 0 ? a.timeoutMs : DEFAULT_TIMEOUT_MS
   };

@@ -1,6 +1,7 @@
 import * as fs from 'fs/promises';
 import type { ToolDefinition } from '../toolRegistry';
 import { resolveWithinWorkspace } from './paths';
+import { coerceArgs } from '../aliases';
 
 // Integration §2.3 note: readFile intentionally does NOT cache contents — each
 // call reads the file fresh. That means there's nothing to invalidate from B's
@@ -12,10 +13,11 @@ interface ReadFileArgs {
 }
 
 function parseArgs(args: unknown): ReadFileArgs {
-  if (!args || typeof args !== 'object') {
+  const coerced = coerceArgs('readFile', args);
+  if (!coerced || typeof coerced !== 'object' || Array.isArray(coerced)) {
     throw new Error('readFile: args must be an object with a "path" field');
   }
-  const p = (args as Record<string, unknown>).path;
+  const p = (coerced as Record<string, unknown>).path;
   if (typeof p !== 'string' || !p) {
     throw new Error('readFile: "path" is required and must be a string');
   }

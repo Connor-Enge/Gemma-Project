@@ -1,16 +1,23 @@
 import * as fs from 'fs/promises';
 import type { ToolDefinition } from '../toolRegistry';
 import { resolveWithinWorkspace } from './paths';
+import { coerceArgs } from '../aliases';
 
 interface ListDirArgs {
   path: string;
 }
 
 function parseArgs(args: unknown): ListDirArgs {
-  if (!args || typeof args !== 'object') {
+  // Allow bare-string args (`"src"`) for the dead-common "list this dir" call.
+  if (typeof args === 'string') return { path: args || '.' };
+  // Allow no-args call (`{}` or `null`) → default to workspace root.
+  if (args == null) return { path: '.' };
+  const coerced = coerceArgs('listDir', args);
+  if (!coerced || typeof coerced !== 'object' || Array.isArray(coerced)) {
     throw new Error('listDir: args must be an object with a "path" field');
   }
-  const p = (args as Record<string, unknown>).path;
+  const p = (coerced as Record<string, unknown>).path;
+  if (p == null) return { path: '.' };
   if (typeof p !== 'string') {
     throw new Error('listDir: "path" is required and must be a string');
   }

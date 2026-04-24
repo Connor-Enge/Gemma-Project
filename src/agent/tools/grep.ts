@@ -5,6 +5,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import type { ToolDefinition } from '../toolRegistry';
 import { resolveWithinWorkspace } from './paths';
+import { coerceArgs } from '../aliases';
 
 interface GrepArgs {
   pattern: string;
@@ -21,10 +22,15 @@ const MAX_FILE_BYTES = 2 * 1024 * 1024; // skip blobs >2 MiB
 const DEFAULT_MAX_RESULTS = 200;
 
 function parseArgs(args: unknown): GrepArgs {
-  if (!args || typeof args !== 'object') {
+  if (typeof args === 'string') {
+    if (!args) throw new Error('grep: "pattern" is required');
+    return { pattern: args, path: '.', caseInsensitive: false, maxResults: DEFAULT_MAX_RESULTS };
+  }
+  const coerced = coerceArgs('grep', args);
+  if (!coerced || typeof coerced !== 'object' || Array.isArray(coerced)) {
     throw new Error('grep: args must be an object with a "pattern" field');
   }
-  const a = args as Record<string, unknown>;
+  const a = coerced as Record<string, unknown>;
   if (typeof a.pattern !== 'string' || !a.pattern) {
     throw new Error('grep: "pattern" is required');
   }

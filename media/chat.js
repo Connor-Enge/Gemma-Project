@@ -432,8 +432,16 @@
 
   function stripEmbeddedToolCall(s) {
     return toStr(s)
-      .replace(/```(?:tool_call|json)?\s*\n[\s\S]*?```/g, '')
-      .replace(/```(?:tool_call|json)\s*\n[\s\S]*$/g, '')
+      .replace(/```(?:tool_call|json|xml)?\s*\n[\s\S]*?```/g, '')
+      .replace(/```(?:tool_call|json|xml)\s*\n[\s\S]*$/g, '')
+      // Defense-in-depth: hide any raw <tool_call ...> ... </tool_call> XML
+      // from the user. The agent loop should have parsed it; if it slipped
+      // through, displaying ugly XML is worse than dropping it.
+      .replace(/<tool_call\b[^>]*>[\s\S]*?<\/tool_call>/gi, '')
+      .replace(/<tool_call\b[^>]*>[\s\S]*$/gi, '')
+      // Same for Anthropic-style function_calls envelopes.
+      .replace(/<function_calls>[\s\S]*?<\/function_calls>/gi, '')
+      .replace(/<function_calls>[\s\S]*$/gi, '')
       .trim();
   }
 
